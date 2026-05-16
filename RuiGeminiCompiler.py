@@ -1,13 +1,11 @@
 import os
 import sys
 import shutil
+import zipfile
+from datetime import datetime
 from html.parser import HTMLParser
 
-__SYSTEM_VERSION__ = "3.0.0"
-__RELEASE_DATE__   = "2026/05/16"
-
-# STRICT DIRECTORY CONFIGURATION
-# Engine runs inside \RuiGeminiCompiler\, looks one level up for data sandboxes
+# DETERMINISTIC DIRECTORY MAP
 ENGINE_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE_DIR = os.path.dirname(ENGINE_DIR)
 
@@ -17,7 +15,6 @@ DIST_DIR = os.path.normpath(os.path.join(BASE_DIR, "test_compiled_site"))
 class HTMLStructuralEvaluator(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.detected_images = []
         self.precompiled_js_detected = False
         self.has_transformer = False
         self.total_js_chars = 0
@@ -25,18 +22,7 @@ class HTMLStructuralEvaluator(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attr_dict = dict(attrs)
-        if tag == 'img':
-            if 'src' in attr_dict:
-                self.detected_images.append(attr_dict['src'])
-            if 'srcset' in attr_dict:
-                paths = [urls.strip().split(' ')[0] for urls in attr_dict['srcset'].split(',')]
-                self.detected_images.extend(paths)
-        elif tag == 'source' and 'srcset' in attr_dict:
-            self.detected_images.append(attr_dict['srcset'])
-        elif tag == 'meta':
-            if attr_dict.get('property', '').startswith('og:image') and 'content' in attr_dict:
-                self.detected_images.append(attr_dict['content'])
-        elif tag == 'script':
+        if tag == 'script':
             self.in_script_block = True
             src = attr_dict.get('src', '')
             if '.min.js' in src or '_compiled.js' in src or attr_dict.get('type') == 'module':
@@ -52,61 +38,86 @@ class HTMLStructuralEvaluator(HTMLParser):
         if tag == 'script':
             self.in_script_block = False
 
+def create_source_backup():
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_filename = f"Source_Backup_{timestamp}.zip"
+    backup_path = os.path.join(BASE_DIR, backup_filename)
+    print(f"[Backup] Compressing raw source sandbox into: {backup_filename}")
+    
+    with zipfile.ZipFile(backup_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
+        for root, dirs, files in os.walk(SRC_DIR):
+            for file in files:
+                file_abs = os.path.join(root, file)
+                rel_path = os.path.relpath(file_abs, SRC_DIR)
+                zipf.write(file_abs, os.path.join("ruimanuelalmeidapinheiro.github.io", rel_path))
+
 def main():
     print("================================================================")
-    print(f"         RUIGEMINICOMPILER v{__SYSTEM_VERSION__} · FIXED ARCHITECTURE           ")
+    print("             RUIGEMINICOMPILER ORCHESTRATION START             ")
     print("================================================================")
-    
+
+    if not os.path.exists(SRC_DIR):
+        print(f"[ERROR] Source directory not found at: {SRC_DIR}")
+        sys.exit(1)
+
+    # 1. Archive Current Source State
+    create_source_backup()
+
+    # 2. Rebuild the Local Staging Environment Directory
+    print(f"[Setup] Reinitializing target folder: {DIST_DIR}")
     if os.path.exists(DIST_DIR):
         shutil.rmtree(DIST_DIR)
     os.makedirs(DIST_DIR)
 
+    # 3. Import Transformation Sub-Pipelines
     try:
         from pipelines import convert_images, convert_css, convert_html_js
+        print("[Setup] Sub-pipelines loaded successfully.")
     except ImportError as e:
-        print(f"[!] System Failure: Module import sequence failed: {e}")
+        print(f"[ERROR] Pipeline script import failure: {e}")
         sys.exit(1)
 
+    # 4. Migrate Sound Assets
     audio_file = "imagine.mp3"
     audio_path = os.path.join(SRC_DIR, audio_file)
     if os.path.exists(audio_path):
+        print(f"[Assets] Copying baseline sound layer: {audio_file}")
         shutil.copy2(audio_path, os.path.join(DIST_DIR, audio_file))
 
+    # 5. Core Compilation Pass
+    compiled_count = 0
     for file_name in os.listdir(SRC_DIR):
         file_path = os.path.join(SRC_DIR, file_name)
         if os.path.isfile(file_path) and file_name.endswith(".html"):
-            print(f"[-->] Processing: {file_name}")
+            print(f"\n[Processing] File: {file_name}")
             
             with open(file_path, "r", encoding="utf-8") as f:
-                raw_html_content = f.read()
+                html_content = f.read()
 
             evaluator = HTMLStructuralEvaluator()
-            evaluator.feed(raw_html_content)
+            evaluator.feed(html_content)
             
-            skip_js_pipeline = False
-            if evaluator.precompiled_js_detected or evaluator.has_transformer or evaluator.total_js_chars > 50000:
-                skip_js_pipeline = True
-
-            working_content = raw_html_content
+            # Execute Transform Steps
+            working_content = html_content
             working_content = convert_images.process(working_content, SRC_DIR)
             working_content = convert_css.process(working_content)
             
-            if not skip_js_pipeline:
+            if evaluator.precompiled_js_detected or evaluator.has_transformer:
+                print(f" [JS Pipeline] Code footprint match found. Injections bypassed safely.")
+            else:
+                print(f" [JS Pipeline] Applying head execution layer...")
                 working_content = convert_html_js.process(working_content)
 
-            target_output_path = os.path.join(DIST_DIR, file_name)
-            temp_output_path = target_output_path + ".tmp"
-            
-            with open(temp_output_path, "w", encoding="utf-8") as f:
+            # Write Final File to test_compiled_site
+            target_path = os.path.join(DIST_DIR, file_name)
+            with open(target_path, "w", encoding="utf-8") as f:
                 f.write(working_content)
-                f.flush()
-                os.fsync(f.fileno()) 
+            print(f" [Success] File committed to: test_compiled_site/{file_name}")
+            compiled_count += 1
 
-            if os.path.exists(target_output_path):
-                os.remove(target_output_path)
-            os.rename(temp_output_path, target_output_path)
-            
-            print(f"[✔] Committed: {file_name}")
+    print("\n================================================================")
+    print(f"    EXECUTION PASSED COMPLETE: {compiled_count} PAGES BUILT TO DISK")
+    print("================================================================")
 
 if __name__ == "__main__":
     main()
