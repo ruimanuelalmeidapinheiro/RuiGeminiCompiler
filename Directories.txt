@@ -1,0 +1,12 @@
+C:\Users\rpinh\documents\gitHub
+├── LICENSE.txt
+├── README.md
+├── SETUP.docx
+├── RuiGeminiCompiler.py       # The Master Orchestrator Engine
+├── pipelines/                 # Isolated Sub-Conversion Pipelines
+│   ├── __init__.py
+│   ├── convert_html_js.py     # Injects window.Transformer securely
+│   ├── convert_css.py         # Handles style formatting and tracing
+│   └── convert_images.py      # Processes .jpg, .png, and animated .gif files
+├── ruimanuelalmeidapinheiro.github.io/  # Raw Workspace Sandbox
+└── compiled_site/             # Pure Deployment-Ready Build
